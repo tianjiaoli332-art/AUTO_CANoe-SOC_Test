@@ -1,0 +1,209 @@
+/*@!Encoding:65001*/
+/*****************************************************************
+  IO_TCP_Server_Auto.can
+  方向 1: CANoe(Provider) --SOME/IP Event over TCP--> ECU(myClient)
+
+  由 Python(run_io_throughput.py) 通过 COM + 系统变量 IOTest::* 驱动，
+  不再需要手动修改 payload 长度 / 周期 并重新编译。
+
+  系统变量 (namespace IOTest):
+    Direction      int   1 = CANoe->ECU (本节点生效), 2 = ECU->CANoe
+    PayloadSize    int   Event payload 字节数 (不含 4 字节长度字段)
+    CycleUs        int   发送周期 (us)
+    DurationMs     int   发送持续时间 (ms)
+    Cmd            int   1 = Prepare(开端点/Offer服务) 2 = Start 3 = Stop
+    State          int   0 idle / 1 prepared / 2 running / 3 done / -1 error
+    Count          int   已发送 event 数
+    ErrCount       int   SomeIpTriggerEvent 失败次数
+    Bytes          float 已发送 payload 字节数
+    ElapsedMs      float 统计时长 (ms)
+    ThroughputGbps float 吞吐量 (Gbps)
+******************************************************************/
+
+variables
+{
+  // ---- SOME/IP 参数 (与 ECU myClient 的 neusomeip.json 一致) ----
+  const dword SERVICE_ID    = 0x58;
+  const dword INSTANCE_ID   = 0x63;      // 99
+  const dword MAJOR_VERSION = 0x01;
+  const dword MINOR_VERSION = 0x00000001;
+  const dword EVENTGROUP_ID = 0x0001;
+  const dword EVENT_ID      = 0x8021;    // 32801
+  const dword LOCAL_PORT    = 30567;     // reliable port
+  const dword TP_PROTOCOL   = 6;         // 6 = TCP, 17 = UDP
+
+  const dword LENGTH_FIELD  = 4;         // vector<uint8> 序列化长度字段
+  const dword MAX_PAYLOAD   = 10485760;  // 10MB, 最大用例
+  const long  MY_DIRECTION  = 1;
+
+  byte  gTxBuffer[MAX_PAYLOAD + LENGTH_FIELD];
+
+  dword gAep = 0;
+  dword gPsi = 0;
+  dword gPeg = 0;
+  dword gPev = 0;
+
+  dword gPayload  = 0;
+  dword gTxLen    = 0;
+  dword gCycleSec = 0;
+  dword gCycleNs  = 0;
+
+  int64 gCount    = 0;
+  int64 gTrigFail = 0;
+  float gT0Ns     = 0;
+  int   gRunning  = 0;
+
+  Timer   sendTimer;
+  msTimer stopTimer;
+}
+
+on start
+{
+  write("[IO-Server] measurement started, waiting for IOTest::Cmd");
+}
+
+// ======================= 命令入口 =======================
+on sysvar_update sysvar::IOTest::Cmd
+{
+  long cmd;
+  cmd = @this;
+  if (@sysvar::IOTest::Direction != MY_DIRECTION) return;
+
+  if (cmd == 1)      Prepare();
+  else if (cmd == 2) StartTx();
+  else if (cmd == 3) StopTx();
+}
+
+// ======================= Prepare: 开端点 + Offer =======================
+void Prepare()
+{
+  dword cycleUs;
+
+  gPayload = @sysvar::IOTest::PayloadSize;
+  cycleUs  = @sysvar::IOTest::CycleUs;
+
+  if (gPayload > MAX_PAYLOAD || cycleUs == 0)
+  {
+    write("[IO-Server] ERR: invalid PayloadSize=%d / CycleUs=%d", gPayload, cycleUs);
+    @sysvar::IOTest::State = -1;
+    return;
+  }
+
+  gTxLen    = gPayload + LENGTH_FIELD;
+  gCycleSec = cycleUs / 1000000;
+  gCycleNs  = (cycleUs % 1000000) * 1000;
+
+  // 长度字段 (big endian)
+  gTxBuffer[0] = (gPayload >> 24) & 0xFF;
+  gTxBuffer[1] = (gPayload >> 16) & 0xFF;
+  gTxBuffer[2] = (gPayload >> 8)  & 0xFF;
+  gTxBuffer[3] =  gPayload        & 0xFF;
+
+  if (gAep == 0)
+  {
+    gAep = SomeIpOpenLocalApplicationEndpoint(TP_PROTOCOL, LOCAL_PORT);
+    if (gAep == 0)
+    {
+      write("[IO-Server] ERR: SomeIpOpenLocalApplicationEndpoint failed (%d)", SomeIpGetLastError());
+      @sysvar::IOTest::State = -1;
+      return;
+    }
+
+    gPsi = SomeIpCreateProvidedServiceInstance(gAep, SERVICE_ID, INSTANCE_ID, MAJOR_VERSION, MINOR_VERSION);
+    if (gPsi == 0)
+    {
+      write("[IO-Server] ERR: SomeIpCreateProvidedServiceInstance failed (%d)", SomeIpGetLastError());
+      @sysvar::IOTest::State = -1;
+      return;
+    }
+
+    gPeg = SomeIpAddProvidedEventGroup(gPsi, EVENTGROUP_ID);
+    gPev = SomeIpAddEvent(gPsi, EVENT_ID, "OnPrepareEvent1");
+    SomeIpAddEventToEventgroup(gPeg, gPev);
+  }
+
+  write("[IO-Server] prepared: Service=0x%X Instance=0x%X Event=0x%X TCP:%d payload=%d B cycle=%d us",
+        SERVICE_ID, INSTANCE_ID, EVENT_ID, LOCAL_PORT, gPayload, cycleUs);
+  @sysvar::IOTest::State = 1;
+}
+
+// ======================= 发送回调 =======================
+void OnPrepareEvent1(dword eventHandle, dword messageHandle)
+{
+  SomeIpSetData(messageHandle, gTxLen, gTxBuffer);
+  gCount++;
+}
+
+// ======================= Start / Stop =======================
+void StartTx()
+{
+  if (gPev == 0)
+  {
+    write("[IO-Server] ERR: Start before Prepare");
+    @sysvar::IOTest::State = -1;
+    return;
+  }
+  gCount    = 0;
+  gTrigFail = 0;
+  gRunning  = 1;
+  gT0Ns     = timeNowNS();
+  @sysvar::IOTest::State = 2;
+
+  setTimer(stopTimer, @sysvar::IOTest::DurationMs);
+  setTimer(sendTimer, 0, 1);    // 立即发出第一帧
+}
+
+on timer sendTimer
+{
+  if (!gRunning) return;
+  if (SomeIpTriggerEvent(gPev) != 0)
+  {
+    gTrigFail++;
+  }
+  setTimer(sendTimer, gCycleSec, gCycleNs);
+}
+
+on timer stopTimer
+{
+  StopTx();
+}
+
+void StopTx()
+{
+  float elapsedMs;
+  float bytes;
+  float gbps;
+
+  if (!gRunning) return;
+  gRunning = 0;
+  cancelTimer(sendTimer);
+  cancelTimer(stopTimer);
+
+  elapsedMs = (timeNowNS() - gT0Ns) / 1000000.0;
+  bytes     = (float)gCount * gPayload;
+  gbps      = 0;
+  if (elapsedMs > 0) gbps = bytes * 8.0 / (elapsedMs * 1000000.0);
+
+  @sysvar::IOTest::Count          = (long)gCount;
+  @sysvar::IOTest::ErrCount       = (long)gTrigFail;
+  @sysvar::IOTest::Bytes          = bytes;
+  @sysvar::IOTest::ElapsedMs      = elapsedMs;
+  @sysvar::IOTest::ThroughputGbps = gbps;
+
+  // 与手动用例 Pass Criteria 相同的格式
+  write(">>> Throughput: %.6f Gbps in %.3f seconds gCounter = %.0f (trigger failed = %.0f)",
+        gbps, elapsedMs / 1000.0, (float)gCount, (float)gTrigFail);
+
+  @sysvar::IOTest::State = 3;
+}
+
+on stopMeasurement
+{
+  gRunning = 0;
+  if (gAep != 0)
+  {
+    SomeIpCloseLocalApplicationEndpoint(gAep);
+    gAep = 0; gPsi = 0; gPeg = 0; gPev = 0;
+    write("[IO-Server] stop Application Endpoint");
+  }
+}

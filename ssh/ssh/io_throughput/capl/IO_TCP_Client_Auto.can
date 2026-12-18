@@ -1,0 +1,172 @@
+/*@!Encoding:65001*/
+/*****************************************************************
+  IO_TCP_Client_Auto.can
+  方向 2: ECU(myServer) --SOME/IP Event over TCP--> CANoe(Consumer)
+
+  由 Python(run_io_throughput.py) 通过 COM + 系统变量 IOTest::* 驱动。
+    Cmd = 1 : 打开端点, 创建 Consumed Service / EventGroup / Event consumer
+    Cmd = 2 : 清零计数, 开始统计
+    Cmd = 3 : 停止统计并输出结果 (State = 3)
+  吞吐量 = (第 2 帧起收到的 payload 字节数) * 8 / (末帧时间 - 首帧时间)
+******************************************************************/
+
+includes
+{
+}
+
+variables
+{
+  const dword PROTO         = 6;         // 6 = TCP, 17 = UDP
+  const dword PORT          = 30502;
+
+  const dword SERVICE_ID    = 0x58;
+  const dword INSTANCE_ID   = 99;
+  const dword MAJOR         = 1;
+  const dword MINOR         = 0;
+  const dword EVENTGROUP_ID = 0x0001;
+  const dword EVENT_ID      = 0x8021;
+
+  const dword LENGTH_FIELD  = 4;
+  const dword MAX_PAYLOAD   = 10485760;
+  const long  MY_DIRECTION  = 2;
+
+  byte  gRxBuffer[MAX_PAYLOAD + LENGTH_FIELD];
+
+  dword gAep = 0;
+  dword gPsi = 0;
+  dword gEve = 0;
+
+  dword gExpectLen = 0;
+  int   gArmed     = 0;
+  int64 gCount     = 0;
+  int64 gErr       = 0;
+  float gBytes     = 0;
+  float gFirstLen  = 0;
+  float gTFirstNs  = 0;
+  float gTLastNs   = 0;
+}
+
+on start
+{
+  write("[IO-Client] measurement started, waiting for IOTest::Cmd");
+}
+
+on sysvar_update sysvar::IOTest::Cmd
+{
+  long cmd;
+  cmd = @this;
+  if (@sysvar::IOTest::Direction != MY_DIRECTION) return;
+
+  if (cmd == 1)      Prepare();
+  else if (cmd == 2) StartRx();
+  else if (cmd == 3) StopRx();
+}
+
+void Prepare()
+{
+  dword payload;
+  payload = @sysvar::IOTest::PayloadSize;
+  if (payload > MAX_PAYLOAD)
+  {
+    write("[IO-Client] ERR: PayloadSize=%d > %d", payload, MAX_PAYLOAD);
+    @sysvar::IOTest::State = -1;
+    return;
+  }
+  gExpectLen = payload + LENGTH_FIELD;
+
+  if (gAep == 0)
+  {
+    gAep = SomeIpOpenLocalApplicationEndpoint(PROTO, PORT);
+    if (gAep == 0)
+    {
+      write("[IO-Client] ERR: SomeIpOpenLocalApplicationEndpoint failed (%d)", SomeIpGetLastError());
+      @sysvar::IOTest::State = -1;
+      return;
+    }
+    gPsi = SomeIpCreateConsumedServiceInstance(gAep, SERVICE_ID, INSTANCE_ID, MAJOR, MINOR);
+    if (gPsi == 0)
+    {
+      write("[IO-Client] ERR: SomeIpCreateConsumedServiceInstance failed (%d)", SomeIpGetLastError());
+      @sysvar::IOTest::State = -1;
+      return;
+    }
+    SomeIpAddConsumedEventGroup(gPsi, EVENTGROUP_ID);
+    gEve = SomeIpCreateEventConsumer(gPsi, EVENT_ID, "OnSomeIpEventReceived");
+  }
+
+  write("[IO-Client] prepared: port %d service 0x%X instance %d, expect %d B/event",
+        PORT, SERVICE_ID, INSTANCE_ID, gExpectLen);
+  @sysvar::IOTest::State = 1;
+}
+
+void StartRx()
+{
+  gCount = 0; gErr = 0; gBytes = 0; gFirstLen = 0;
+  gTFirstNs = 0; gTLastNs = 0;
+  gArmed = 1;
+  @sysvar::IOTest::State = 2;
+}
+
+void OnSomeIpEventReceived(dword cevHandle, dword messageHandle)
+{
+  dword len;
+  float now;
+
+  if (!gArmed) return;
+
+  now = timeNowNS();
+  len = SomeIpGetData(messageHandle, elcount(gRxBuffer), gRxBuffer);
+  if (len == 0)
+  {
+    gErr++;
+    return;
+  }
+  if (len != gExpectLen) gErr++;          // 长度不符也统计, 但记为异常
+
+  if (len >= LENGTH_FIELD) len = len - LENGTH_FIELD;
+  gCount++;
+  gBytes += len;
+  if (gCount == 1)
+  {
+    gTFirstNs = now;
+    gFirstLen = len;
+  }
+  gTLastNs = now;
+}
+
+void StopRx()
+{
+  float elapsedMs;
+  float gbps;
+
+  gArmed    = 0;
+  elapsedMs = 0;
+  gbps      = 0;
+  if (gCount >= 2)
+  {
+    elapsedMs = (gTLastNs - gTFirstNs) / 1000000.0;
+    if (elapsedMs > 0) gbps = (gBytes - gFirstLen) * 8.0 / (elapsedMs * 1000000.0);
+  }
+
+  @sysvar::IOTest::Count          = (long)gCount;
+  @sysvar::IOTest::ErrCount       = (long)gErr;
+  @sysvar::IOTest::Bytes          = gBytes;
+  @sysvar::IOTest::ElapsedMs      = elapsedMs;
+  @sysvar::IOTest::ThroughputGbps = gbps;
+
+  write(">>> Throughput: %.6f Gbps in %.3f seconds gCounter : %.0f (abnormal = %.0f)",
+        gbps, elapsedMs / 1000.0, (float)gCount, (float)gErr);
+
+  @sysvar::IOTest::State = 3;
+}
+
+on stopMeasurement
+{
+  gArmed = 0;
+  if (gAep != 0)
+  {
+    SomeIpCloseLocalApplicationEndpoint(gAep);
+    gAep = 0; gPsi = 0; gEve = 0;
+    write("[IO-Client] stop Application Endpoint");
+  }
+}

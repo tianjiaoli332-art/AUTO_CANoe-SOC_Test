@@ -1,0 +1,68 @@
+{
+  "logging": {
+    "level": "debug", 
+    "console": "true", 
+    "file": {
+      "path": "/var/log/neusomeip.log", 
+      "enable": "false"
+    }, 
+    "dlt": "true"
+  }, 
+  "clients": [
+    {
+      "reliable_remote_ports": {
+        "first": "1025", 
+        "last": "65534"
+      }, 
+      "unreliable_remote_ports": {
+        "first": "1025", 
+        "last": "65534"
+      }, 
+      "reliable_client_ports": {
+        "first": "30500", 
+        "last": "65534"
+      }, 
+      "unreliable_client_ports": {
+        "first": "30500", 
+        "last": "65534"
+      }
+    }, 
+    {
+      "service": "0x58", 
+      "instance": "99", 
+      "unreliable": [
+        "30501"
+      ], 
+      "reliable": [
+        "30567"
+      ]
+    }
+  ], 
+  "applications": [
+    {
+      "name": "myClient", 
+      "id": "0x1053"
+    }
+  ], 
+  "routing": "neusomeipd", 
+  "shmconfig": {
+    "subscribers": "10", 
+    "memory_size": "20971520"
+  }, 
+  "services": [
+    {
+      "service": "0x58", 
+      "instance": "99", 
+      "unicast": "192.168.0.17", 
+      "events": [
+        {
+          "is_reliable": "true", 
+          "event": "32801", 
+          "Serializer": "SOMEIP", 
+          "is_field": "false"
+        }
+      ],
+      "Tagwithoptionalvalue": []
+    }
+  ]
+}

@@ -1,0 +1,11 @@
+{
+    "logTraceDefaultLogLevel": "WARN",
+    "logTraceFileNum": "4",
+    "logTraceFilePath": "",
+    "logTraceFileSize": "2048",
+    "logTraceLogLevel": "INFO",
+    "logTraceLogMode": "CONSOLE,NETWORK",
+    "logTraceProcessDesc": "myServer",
+    "logTraceProcessId": "ARAS",
+    "process": "myServer"
+}

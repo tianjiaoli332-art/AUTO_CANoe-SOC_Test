@@ -1,0 +1,113 @@
+[
+    {
+        "checksum": 0,
+        "key": "platform_application",
+        "value": {
+            "bool": true
+        }
+    },
+    {
+        "checksum": 0,
+        "key": "application_states",
+        "value": {
+            "string[]": []
+        }
+    },
+    {
+        "checksum": 0,
+        "key": "timer_resolution_ns",
+        "value": {
+            "uint32": 1000
+        }
+    },
+    {
+        "checksum": 0,
+        "key": "number_of_restart_attempts",
+        "value": {
+            "uint32": 0
+        }
+    },
+    {
+        "checksum": 0,
+        "key": "reporting_behavior",
+        "value": {
+            "string": "REPORTS-EXECUTION-STATE"
+        }
+    },
+    {
+        "checksum": 0,
+        "key": "version",
+        "value": {
+            "string": "1.0.0-alpha+001"
+        }
+    },
+    {
+        "checksum": 0,
+        "key": "startup_configs",
+        "value": {
+            "object[]": [
+                {
+                    "checksum": 0,
+                    "key": "myClientAndServer",
+                    "value": {
+                        "object[]": [
+                            {
+                                "checksum": 0,
+                                "key": "depends",
+                                "value": {
+                                    "string[]": [
+                                        "AraNeusomeipd"
+                                    ]
+                                }
+                            },
+                            {
+                                "checksum": 0,
+                                "key": "machine_states",
+                                "value": {
+                                    "string[]": [
+                                        "Verify",
+                                        "Startup",
+                                        "Undefined"
+                                    ]
+                                }
+                            },
+                            {
+                                "checksum": 0,
+                                "key": "function_group_states",
+                                "value": {
+                                    "string[]": []
+                                }
+                            },
+                            {
+                                "checksum": 0,
+                                "key": "arguments",
+                                "value": {
+                                    "string[]": []
+                                }
+                            },
+                            {
+                                "checksum": 0,
+                                "key": "scheduling_policy",
+                                "value": {
+                                    "string": "SCHEDULING-POLICY-OTHER"
+                                }
+                            },
+                            {
+                                "checksum": 0,
+                                "key": "environment",
+                                "value": {
+                                    "string[]": [
+                                        "NEUSOMEIP_CONFIGURATION=/opt/myClient/etc/neusomeip.json",
+                                        "E2E_CONFIGURATION=/opt/myClient/etc/e2e_configuration.json",
+                                        "S2S_CONFIGURATION=/opt/myClient/etc/s2s_config.json",
+                                        "SECOC_CONFIGURATION=/opt/myClient/etc/secoc_configuration.json"
+                                    ]
+                                }
+                            }
+                        ]
+                    }
+                }
+            ]
+        }
+    }
+]

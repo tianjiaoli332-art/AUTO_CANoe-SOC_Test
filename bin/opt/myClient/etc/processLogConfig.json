@@ -1,0 +1,11 @@
+{
+    "logTraceDefaultLogLevel": "WARN",
+    "logTraceFileNum": "4",
+    "logTraceFilePath": "/astemo_ap/log",
+    "logTraceFileSize": "2048",
+    "logTraceLogLevel": "WARN",
+    "logTraceLogMode": "CONSOLE,FILE",
+    "logTraceProcessDesc": "myClient",
+    "logTraceProcessId": "ARAC",
+    "process": "myClient"
+}

@@ -1,0 +1,33 @@
+# ---- CANoe 编译/运行生成文件 ----
+*.cbf
+*.blf
+*.asc
+*.mf4
+*.pcap
+*.pcapng
+*.stcfg
+*.vtcfg.local
+*.cfg.ini
+*.bak
+*.tmp
+*.log
+
+# ---- 测试报告（每次运行自动生成）----
+**/reports/
+
+# ---- 压缩包 / 备份 ----
+*.7z
+*.zip
+
+# ---- Python ----
+__pycache__/
+*.pyc
+.venv/
+
+# ---- 旧的手动版副本（不上传）----
+Ethernet_ApplicationObjects_0701-ltj/
+
+# ---- 系统 ----
+Thumbs.db
+desktop.ini
+.claude/

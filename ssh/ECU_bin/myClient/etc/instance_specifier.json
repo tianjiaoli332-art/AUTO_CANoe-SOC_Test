@@ -1,0 +1,14 @@
+{
+  "Specifiers": [
+    {
+      "InstanceIdentifier": [
+        {
+          "instance": 99, 
+          "middleware": "neusomeip"
+        }
+      ], 
+      "InstanceSpecifier": "myClient/NeuSAR/myClient/myRPort"
+    }
+  ], 
+  "executable": "myClient"
+}
